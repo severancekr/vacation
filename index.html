@@ -184,6 +184,11 @@
   </div>
 
   <script>
+    // [상신 화면 버전 2026.12.08]
+    //  - 사번/연락처 앞의 작은따옴표(') 제거 → 앞자리 0 보존은 서버(Code.gs)가 셀 서식으로 처리
+    //  - 저장된 결재자·근무지가 새로고침 때 사라지던 오류 수정
+    //  - 1차/2차 결재자 같은 사람 선택 차단, 서버 응답 확인 후 "상신 완료" 표시
+    //  - 기타 사유 칸이 숨겨진 채 필수로 남아 훈련계 제출이 막히던 오류 수정
     // ★ 지정하신 구글 스크립트 주소 (변경 금지) ★
     const POST_URL = 'https://script.google.com/macros/s/AKfycbySR8UbqpIPJwPo3XC97FnNNExVHJgxCz8wt7s_0Hl9Uz_OlamISB9k5fY4e2KPfyvtpw/exec';
     
@@ -234,7 +239,7 @@
     };
     
     const headData = {name: '백만호 실장', email: 'vkorean@s-tec.co.kr,vkorean@naver.com'};
-    const testUser = {name: '지사장', email: 'tjrghks22@s-tec.co.kr'};
+    const branchHead = {name: '지사장', email: 'tjrghks22@s-tec.co.kr'};
 
     // 연락처 하이픈 자동 입력 기능
     document.getElementById('contact6').addEventListener('input', function(e) {
@@ -251,6 +256,7 @@
     function clearLocalStorage() {
       if(confirm("자동 저장된 내 정보(성명, 사번 등)를 초기화하시겠습니까?")) {
           document.querySelectorAll('.save-state').forEach(el => localStorage.removeItem('as_' + el.id));
+          localStorage.removeItem('as_appWorkplace');
           location.reload();
       }
     }
@@ -261,7 +267,9 @@
       const app1 = document.getElementById('approver1_6');
       const app2 = document.getElementById('approver2_6');
       const app2Wrap = document.getElementById('app2_wrapper');
-      
+      // 목록을 다시 만들기 전에 현재 선택값을 기억해 두었다가, 같은 사람이 목록에 있으면 다시 선택해 줌
+      const prev1 = app1.value, prev2 = app2.value;
+
       if (pos === '사원') {
          app1.innerHTML = '<option value="" disabled selected>1차 결재자 선택</option>';
          app2.innerHTML = '<option value="" disabled selected>2차 결재자 선택</option>';
@@ -270,11 +278,11 @@
          approversData[wp]['주임'].forEach(a => app1.add(new Option(a.name, a.email)));
          approversData[wp]['팀장'].forEach(a => app1.add(new Option(a.name, a.email)));
          app1.add(new Option(headData.name, headData.email));
-         app1.add(new Option(testUser.name, testUser.email));
+         app1.add(new Option(branchHead.name, branchHead.email));
          
          approversData[wp]['팀장'].forEach(a => app2.add(new Option(a.name, a.email)));
          app2.add(new Option(headData.name, headData.email));
-         app2.add(new Option(testUser.name, testUser.email));
+         app2.add(new Option(branchHead.name, branchHead.email));
       } else if (pos === '주임') {
          app1.innerHTML = '<option value="" disabled selected>1차 결재자 선택</option>';
          app2.innerHTML = '<option value="" disabled selected>2차 결재자 선택</option>';
@@ -282,20 +290,29 @@
          
          approversData[wp]['팀장'].forEach(a => app1.add(new Option(a.name, a.email)));
          app1.add(new Option(headData.name, headData.email));
-         app1.add(new Option(testUser.name, testUser.email));
+         app1.add(new Option(branchHead.name, branchHead.email));
          
          app2.add(new Option(headData.name, headData.email));
-         app2.add(new Option(testUser.name, testUser.email));
+         app2.add(new Option(branchHead.name, branchHead.email));
       } else if (pos === '팀장') {
          app1.innerHTML = '<option value="" disabled selected>1차 결재자 선택</option>';
          app2.innerHTML = '<option value="" disabled selected>2차 결재자 선택</option>';
          app2Wrap.style.display = 'block'; app2.required = true;
          
          app1.add(new Option(headData.name, headData.email));
-         app1.add(new Option(testUser.name, testUser.email));
+         app1.add(new Option(branchHead.name, branchHead.email));
          
          app2.add(new Option(headData.name, headData.email));
-         app2.add(new Option(testUser.name, testUser.email));
+         app2.add(new Option(branchHead.name, branchHead.email));
+      }
+      keepSelected(app1, prev1); keepSelected(app2, prev2);
+    }
+
+    // 선택 목록에 해당 값(이메일)이 있으면 다시 선택
+    function keepSelected(sel, value) {
+      if (!value) return;
+      for (let i = 0; i < sel.options.length; i++) {
+        if (sel.options[i].value === value) { sel.selectedIndex = i; return; }
       }
     }
 
@@ -303,6 +320,7 @@
       document.getElementById('appWorkplace').value = wp;
       document.querySelectorAll('.wp-btn-app').forEach(btn => btn.classList.remove('active'));
       btnElement.classList.add('active');
+      try { localStorage.setItem('as_appWorkplace', wp); } catch (e) {}
       updateApprovers();
     }
 
@@ -319,6 +337,9 @@
         document.querySelectorAll('.type-train').forEach(el => el.style.display = 'none');
         document.getElementById('contact6').required = true;
         document.getElementById('certFile').required = false;
+        // '기타'가 선택돼 있을 때만 기타 사유 칸이 필수
+        const chk = document.querySelector('input[name="leaveType"]:checked');
+        document.getElementById('customLeaveType').required = !!(chk && chk.value === '기타');
         
         document.getElementById('dynamicFormTypeSpan').style.display = 'inline-block';
         document.getElementById('staticFormTypeSpan').style.display = 'none';
@@ -333,6 +354,7 @@
         document.querySelectorAll('.type-train').forEach(el => el.style.display = 'block');
         document.getElementById('contact6').required = false;
         document.getElementById('certFile').required = true;
+        document.getElementById('customLeaveType').required = false;   // 훈련계에서는 숨겨진 기타 사유 칸이 제출을 막지 않도록
         
         document.getElementById('dynamicFormTypeSpan').style.display = 'none';
         document.getElementById('staticFormTypeSpan').style.display = 'inline-block';
@@ -386,8 +408,22 @@
 
     window.addEventListener('load', () => {
       setTimeout(resizeCanvas, 100);
-      document.querySelectorAll('.save-state').forEach(el => { const savedVal = localStorage.getItem('as_' + el.id); if(savedVal) { el.value = savedVal; if(el.tagName === 'SELECT') el.dispatchEvent(new Event('change')); } el.addEventListener('input', () => localStorage.setItem('as_' + el.id, el.value)); el.addEventListener('change', () => localStorage.setItem('as_' + el.id, el.value)); });
-      
+      // 근무지(본관/전문병원/암병원) 복원 : 결재자 목록을 만들기 전에 먼저 해야 함
+      try {
+        const savedWp = localStorage.getItem('as_appWorkplace');
+        if (savedWp && approversData[savedWp]) {
+          document.getElementById('appWorkplace').value = savedWp;
+          document.querySelectorAll('.wp-btn-app').forEach(btn => btn.classList.toggle('active', btn.textContent.trim() === savedWp));
+        }
+      } catch (e) {}
+      document.querySelectorAll('.save-state').forEach(el => {
+        const isApprover = el.id.startsWith('approver');   // 결재자 선택칸은 목록을 만든 뒤에 복원 (아래)
+        const savedVal = localStorage.getItem('as_' + el.id);
+        if (savedVal && !isApprover) { el.value = savedVal; if (el.tagName === 'SELECT') el.dispatchEvent(new Event('change')); }
+        el.addEventListener('input', () => localStorage.setItem('as_' + el.id, el.value));
+        el.addEventListener('change', () => localStorage.setItem('as_' + el.id, el.value));
+      });
+
       const now = new Date();
       const toDateString = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
       const minDate = new Date(now); minDate.setDate(minDate.getDate() - 21);
@@ -399,7 +435,12 @@
       leaveEndEl.min = toDateString(minDate); leaveEndEl.max = toDateString(maxDate);
 
       if(!leaveStartEl.value) { const d = toDateString(now); leaveStartEl.value = d; leaveEndEl.value = d; }
-      updateApprovers(); 
+      updateApprovers();
+      // 저장해 둔 결재자 선택 복원 (목록에 그 사람이 있을 때만)
+      ['approver1_6', 'approver2_6'].forEach(id => {
+        const v = localStorage.getItem('as_' + id);
+        if (v) keepSelected(document.getElementById(id), v);
+      });
     });
 
     document.querySelectorAll('input[name="leaveType"]').forEach(radio => {
@@ -478,14 +519,27 @@
           const pos = document.getElementById('position6').value;
           const app1 = document.getElementById('approver1_6');
           const app2 = document.getElementById('approver2_6');
-          
+
+          // 1차 결재자와 2차 결재자가 같은 사람이면 차단
+          if (app2.value && app1.selectedIndex >= 0 && app2.selectedIndex >= 0 &&
+              (app1.value === app2.value || app1.options[app1.selectedIndex].text === app2.options[app2.selectedIndex].text)) {
+              alert("1차 결재자와 2차 결재자가 같은 사람입니다. 서로 다른 결재자를 선택해주세요.");
+              document.getElementById('loadingOverlay').style.display = 'none';
+              return;
+          }
+
           let finalType = "", finalTimeOrContact = "";
           let mergedCertData = null;
 
           if (isTrain) {
               finalType = document.getElementById('trainTypeSelect').value;
               if (finalType === '직접입력') finalType = document.getElementById('customTrainType').value;
-              
+              if (!finalType || !finalType.trim()) {
+                  alert("훈련 종류를 선택(또는 직접 입력)해주세요.");
+                  document.getElementById('loadingOverlay').style.display = 'none';
+                  return;
+              }
+
               let tArr = [];
               for(let i=1; i<=4; i++) {
                   let st = document.getElementById('tr_st'+i).value; let en = document.getElementById('tr_en'+i).value; let hr = document.getElementById('tr_hr'+i).value;
@@ -520,10 +574,10 @@
             action: 'insert', sheetName: isTrain ? '훈련계' : '휴가원', uuid: Date.now().toString(36), 
             appWorkplace: document.getElementById('appWorkplace').value,
             dept: document.getElementById('dept6').value, worker: document.getElementById('worker6').value, 
-            empId: "'" + document.getElementById('empId6').value,
+            empId: document.getElementById('empId6').value,   // 앞자리 0 보존은 서버가 셀 서식(일반 텍스트)으로 처리
             position: pos, workerEmail: document.getElementById('workerEmail6').value,
             leaveType: finalType, leaveStart: document.getElementById('leaveStart6').value, leaveEnd: document.getElementById('leaveEnd6').value,
-            contact: isTrain ? finalTimeOrContact : "'" + finalTimeOrContact,
+            contact: finalTimeOrContact,
             leaveFormType: isTrain ? '훈련계' : document.getElementById('leaveFormType').value,
             app1Email: app1.value || '', 
             app1Name: (app1.selectedIndex >= 0) ? app1.options[app1.selectedIndex].text : '',
@@ -532,13 +586,26 @@
             signData: signatureImage, certData: mergedCertData
           }; 
           
+          // 서버 응답을 직접 읽어서 성공/실패를 정확히 알려줌 (겹침 확인 때문에 서버 처리가 길어질 수 있어 60초까지 대기)
           const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 20000); 
-          
-          await fetch(POST_URL, { method: 'POST', mode: 'no-cors', body: JSON.stringify(data), signal: controller.signal }); 
+          const timeoutId = setTimeout(() => controller.abort(), 60000);
+
+          let serverReply = null;
+          try {
+              const res = await fetch(POST_URL, { method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify(data), signal: controller.signal });
+              serverReply = await res.json();
+          } catch (netErr) {
+              clearTimeout(timeoutId);
+              alert('서버 응답을 확인하지 못했습니다.\n이미 상신되었을 수 있으니 결재자 메일/시트를 먼저 확인하시고, 필요할 때만 다시 상신해주세요.\n(' + netErr.message + ')');
+              return;
+          }
           clearTimeout(timeoutId);
-          
-          alert(data.sheetName + ' 상신 완료!');
+          if (!serverReply || serverReply.result !== 'success') {
+              alert('상신에 실패했습니다.\n' + ((serverReply && serverReply.message) ? serverReply.message : '알 수 없는 오류'));
+              return;
+          }
+
+          alert(data.sheetName + ' 상신 완료!' + (serverReply.mailSent === false ? '\n(주의: 결재자에게 가는 메일 발송이 실패했습니다. 관리자에게 알려주세요.)' : ''));
           document.getElementById('actionArea6').style.display = 'none'; document.getElementById('successArea6').style.display = 'block';
           this.reset(); clearSignature(); phoneWarningCount = 0; 
           
